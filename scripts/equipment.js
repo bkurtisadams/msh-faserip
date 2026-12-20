@@ -158,11 +158,21 @@ export class FaseripEquipmentSheet extends HandlebarsApplicationMixin(ItemSheetV
     if (data.system._otherWeaponType !== undefined) {
       if (category === "other") data.system.weaponType = data.system._otherWeaponType;
     }
-    if (data.system._otherShots !== undefined) {
-      if (category === "other") {
-        const qty = parseInt(data.system._otherShots, 10);
-        data.system.shots = isNaN(qty) ? 0 : qty;
-        data.system.shotsRemaining = data.system.shots;
+    // A full V2 submit includes Quantity on every edit. Only an intentional
+    // change to the starting stock may also replace the live count.
+    if (category === "other") {
+      const raw = data.system._otherShots;
+      const qty = Number(raw);
+      const old = this.item.system.shots;
+      const source = event?.target?.name;
+      const quantityEdit = !source || source === "system._otherShots";
+      const changed = old == null || old === "" || qty !== Number(old);
+      delete data.system.shots;
+      delete data.system.shotsRemaining;
+      if (quantityEdit && changed && raw != null && String(raw).trim() !== ""
+          && Number.isSafeInteger(qty) && qty >= 0) {
+        data.system.shots = qty;
+        data.system.shotsRemaining = qty;
       }
     }
     if (data.system._otherLegality !== undefined) {

@@ -50,7 +50,6 @@ import {
 import { buildCSRow, wireCSPanel } from "./cs-modifiers.js";
 import { getAttackShiftBreakdown, getDefenseShiftBreakdown } from "../effects/effect-modifiers.js";
 
-const SCOPE = () => (globalThis.MSH_FLAG_SCOPE || game.system?.id || "msh-faserip");
 
 
 // RAW (rules-reference.js protectedSenses desc): "Ignore damaging attacks

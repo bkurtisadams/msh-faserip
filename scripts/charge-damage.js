@@ -8,13 +8,12 @@ import {
   resolveSlamFeat, 
   resolveStunFeat 
 } from './modules/combat/damage-resolution.js';
-// At the top of charge-damage.js with other imports
+// Keep support for Slam and Stun buttons on saved chat cards.
 export function initializeSlamHandlers() {
     if (game.msh?.slamHandlersInstalled) return;
     game.msh ??= {};
     game.msh.slamHandlersInstalled = true;
     console.log("🔧 initializeSlamHandlers() called");
-    // Add event listener for collision damage calculation
     Hooks.on("renderChatMessageHTML", (message, htmlEl) => {
         
         // Handle slam FEAT rolls - FIXED
@@ -23,7 +22,8 @@ export function initializeSlamHandlers() {
             const targetUuid = this.dataset.target;
             const attackerStrength = parseInt(this.dataset.attackerStrength);
             
-            const targetActor = await fromUuid(targetUuid);
+            const doc = await fromUuid(targetUuid);
+            const targetActor = doc?.actor ?? doc;
             if (!targetActor) {
                 ui.notifications.error("Target actor not found!");
                 return;
@@ -46,7 +46,6 @@ export function initializeSlamHandlers() {
             });
             
             // Resolve the slam effect based on the roll
-            const color = game.faserip?.getResultColor(enduranceRank, rollValue) || 'white';
             const slamResult = resolveSlamFeat({
                 targetEnduranceRank: enduranceRank,
                 targetEnduranceValue: targetActor.system.abilities?.endurance?.value || 6,
@@ -61,7 +60,7 @@ export function initializeSlamHandlers() {
                 content: `
                     <div style="background-color: #fff3cd; border: 1px solid #ffeaa7; border-radius: 3px; padding: 10px;">
                         <strong>🎯 Slam Result for ${targetActor.name}:</strong><br>
-                        Roll: ${rollValue} → ${color.toUpperCase()}<br>
+                        Roll: ${rollValue} → ${slamResult.colorResult.toUpperCase()}<br>
                         Effect: <strong>${slamResult.effect}</strong><br>
                         ${slamResult.knockbackDistance > 0 ? `Knockback: ${slamResult.knockbackDistance} areas<br>` : ''}
                         ${slamResult.description}
@@ -89,7 +88,8 @@ export function initializeSlamHandlers() {
             const targetUuid = this.dataset.target;
             const attackerStrength = parseInt(this.dataset.attackerStrength);
             
-            const targetActor = await fromUuid(targetUuid);
+            const doc = await fromUuid(targetUuid);
+            const targetActor = doc?.actor ?? doc;
             if (!targetActor) {
                 ui.notifications.error("Target actor not found!");
                 return;
@@ -128,7 +128,7 @@ export function initializeSlamHandlers() {
             let stunContent = `
                 <div style="background-color: #f3e5f5; border: 1px solid #ce93d8; border-radius: 3px; padding: 10px;">
                     <strong>😵 Stun Result for ${targetActor.name}:</strong><br>
-                    Roll: ${rollValue} → ${color.toUpperCase()}<br>
+                    Roll: ${rollValue} → ${stunResult.colorResult.toUpperCase()}<br>
                     Stun Effect: <strong>${stunResult.effect}</strong><br>
                     ${stunResult.stunDuration > 0 ? `Duration: ${stunResult.stunDuration} rounds<br>` : ''}
                     ${stunResult.description}<br>

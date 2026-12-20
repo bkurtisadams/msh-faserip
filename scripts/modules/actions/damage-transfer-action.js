@@ -11,7 +11,6 @@
 import { showFaseripDialog } from "./dialog-shim.js";
 import { RANK_ABBR } from "../../rules/rules-reference.js";
 
-const SCOPE = () => (globalThis.MSH_FLAG_SCOPE || game.system?.id || "msh-faserip");
 
 export async function showDamageTransferDialog(hero, item) {
   if (!hero || !item) {

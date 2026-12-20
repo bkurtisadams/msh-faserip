@@ -12,7 +12,6 @@ export const RANKS = RANKS_ORDERED; // slice 3: shared kernel-backed order
 
 export const rIdx = (r) => Math.max(0, RANKS.findIndex(x => x.toLowerCase() === String(r||"").toLowerCase()));
 
-const order = { white: 0, green: 1, yellow: 2, red: 3 };
 
 /**
  * Get the effective nullify aura range in areas for a given power rank.

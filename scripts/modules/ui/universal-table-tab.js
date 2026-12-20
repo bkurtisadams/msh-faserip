@@ -418,7 +418,7 @@ export class UniversalTableTab {
 
 // ── Detached popout window ────────────────────────────────────────
 
-const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+const { ApplicationV2 } = foundry.applications.api;
 
 export class FaseripUniversalTableWindow extends ApplicationV2 {
   constructor(tab, options = {}) {

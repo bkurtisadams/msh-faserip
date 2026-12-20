@@ -86,7 +86,7 @@
                   <td class="equipment-damage">{{item.system.grenadeDamage}}{{item.system.missileDamage}}</td>
                   <td class="equipment-range">{{item.system.range}}</td>
                   <td class="equipment-shots">
-                    <input type="number" class="item-field" name="system.shotsRemaining" value="{{item.system.shotsRemaining}}" data-item-id="{{item._id}}" min="0" style="width:40px;text-align:center;" title="Current count (edit to adjust). Use Edit dialog Quantity to restock.">
+                    <input type="number" class="item-field" data-item-field="shotsRemaining" value="{{item.system.shotsRemaining}}" data-item-id="{{item._id}}" min="0" style="width:40px;text-align:center;" step="1" max="{{item.system.shots}}" title="Remaining count. Change Quantity on the item to restock.">
                     <span style="font-size:.75em;color:#888;">/{{item.system.shots}}</span>
                   </td>
                   <td class="equipment-controls">

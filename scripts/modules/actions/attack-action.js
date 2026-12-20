@@ -40,7 +40,6 @@ import { kernelKeyFor } from "../../kernel/adapter.js";
 import { announceTableRoll } from "../dice/universal-table.js";
 import { applyArmorPiercingCS } from "../../rules/mitigation.js";
 import { deductKarma, getAvailableKarma } from "../dice/dice-roller.js";
-import { SCOPE } from "./flags.js";
 import { getAttackShiftBreakdown, getDefenseShiftBreakdown, canActorAct, getEvasionAttackBonus, consumeEvasionAttackBonus } from "../effects/effect-modifiers.js";
 import { showFaseripButtonDialog } from "./dialog-shim.js";
 

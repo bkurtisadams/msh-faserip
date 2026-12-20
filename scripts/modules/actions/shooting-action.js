@@ -16,7 +16,6 @@ import {
   getMinimumKarmaCommitment
 } from "../dice/dice-roller.js";
 import { 
-  applyDamageToTargets,
   attachAutoFillRange,
   effectsFor,
   getAbilityInfo,
@@ -37,7 +36,6 @@ import { foundryNameFor } from "../../kernel/adapter.js";
 import { RANK_ABBR } from "../../rules/rules-reference.js";
 import { AreaTemplate } from "./area-template.js";
 import { weaponFireMode, burstTargets, scatterTokens, slowWeaponStatus, markSlowWeaponFired, fireModeBoxHtml } from "./fire-modes.js";
-import { rollUniversalTable } from "../dice/universal-table.js";
 import { buildCSRow, wireCSPanel, detectAutoSituational, resolveAttackerToken, talentCSSeed, forgetTalentSeededCS } from "./cs-modifiers.js";
 import { EFFECT_REDUCTION_COST } from "../../lib/faserip-rules/faserip-karma.js";
 

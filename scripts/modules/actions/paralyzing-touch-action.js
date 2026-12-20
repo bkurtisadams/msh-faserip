@@ -25,7 +25,6 @@ import {
 import { buildCSRow, wireCSPanel } from "./cs-modifiers.js";
 import { getAttackShiftBreakdown, getDefenseShiftBreakdown } from "../effects/effect-modifiers.js";
 
-const SCOPE = () => (globalThis.MSH_FLAG_SCOPE || game.system?.id || "msh-faserip");
 
 // v14 renamed core.rollMode to core.messageMode. Try v14 first, fall back
 // for older worlds. Avoids the per-call deprecation warning.

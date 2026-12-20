@@ -44,6 +44,12 @@ export class FaseripItem extends Item {
         itemData.notes = itemData.notes || ""; // Additional notes about the equipment
         itemData.price = itemData.price || "Poor"; // Default price for all equipment
         
+        // Older stacks may have only the starting count. Preserve explicit zero.
+        if (["weapon", "other"].includes(itemData.category)
+            && (itemData.shotsRemaining == null || itemData.shotsRemaining === "")) {
+          itemData.shotsRemaining = itemData.shots;
+        }
+
         // Weapon-specific properties
         if (itemData.category === "weapon") {
           itemData.weaponType = itemData.weaponType || ""; // shooting, melee, thrown, energy, force, custom
@@ -51,7 +57,7 @@ export class FaseripItem extends Item {
           itemData.damage = itemData.damage || ""; // Damage points
           itemData.damageType = itemData.damageType || ""; // S, E, F, EA, BA, GP, GB, custom
           itemData.rate = itemData.rate || "1"; // Shots per round
-          itemData.shots = itemData.shots || ""; // Shots before reload
+          itemData.shots = itemData.shots ?? ""; // Shots before reload
           itemData.burst = itemData.burst ?? false;
           itemData.scatter = itemData.scatter ?? false;
           itemData.isIllegal = itemData.isIllegal ?? false;
@@ -64,10 +70,6 @@ export class FaseripItem extends Item {
           itemData.controlType = itemData.controlType || "";
           itemData.payloadType = itemData.payloadType || "";
 
-          // Initialize shotsRemaining to equal shots if not defined or empty
-          if (itemData.shotsRemaining === undefined || itemData.shotsRemaining === "" || itemData.shotsRemaining === null) {
-            itemData.shotsRemaining = itemData.shots;
-          }
           itemData.ammoType = itemData.ammoType || "Standard"; // Ammunition type
 
           // Grenade properties

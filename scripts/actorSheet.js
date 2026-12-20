@@ -16,6 +16,7 @@
 //          the material's rank; a stop rolls a Blunt or Edged attack per
 //          occupant for damage after Protection and checks Damage to the
 //          Vehicle. Crash damage no longer comes off Body HP.
+import { updateItemCount } from "./equipment-quantity.js";
 import { powerGearState } from "./equipment-link.mjs";
 import { prepareActiveEffectCategories, onManageActiveEffect } from "../helpers/effects.mjs";
 import { ActionDispatcher } from "./modules/actions/action-dispatcher.js";
@@ -216,10 +217,7 @@ export class FaseripActorSheet {
   // Add a property to track the biography toggle state
   _isBiographyOpen = false;
   
-  // Add a property for the character creation manager
-  _charCreationManager = null; // NEW PROPERTY
-
-    // Track the in-sheet Universal Table hook
+  // Track the in-sheet Universal Table hook
   _universalTableHookId = null;
 
   // Universal Table tab renderer (instantiated lazily in activateListeners)
@@ -2319,17 +2317,8 @@ export class FaseripActorSheet {
     // ── Ctrl+Wheel zoom on sheet ──
     initSheetZoom(this);
 
-    // Inline item-field edits (e.g. shotsRemaining count on equipment rows)
-    html.find('.item-field').change(async ev => {
-      const input  = ev.currentTarget;
-      const itemId = input.dataset.itemId;
-      const field  = input.name;          // e.g. "system.shotsRemaining"
-      const value  = Number(input.value);
-      if (!itemId || !field) return;
-      const item = this.actor.items.get(itemId);
-      if (!item) return;
-      await item.update({ [field]: value });
-    });
+    // The counter belongs to an embedded item, never the actor's submit data.
+    html.find('[data-item-field="shotsRemaining"]').change(ev => updateItemCount(this.actor, ev));
 
     // Apply visual indicators for Endurance impairment and health max reduction
     this._applyImpairmentIndicators(html);
@@ -4033,7 +4022,7 @@ html.find('.primary-abilities thead').on('click', '.initial-columns-toggle', (ev
           <p><strong>Range:</strong> ${item.system.range || 'None'}</p>
           <p><strong>Damage:</strong> ${item.system.damage || 'None'} (${item.system.damageType || 'None'})</p>
           <p><strong>Rate:</strong> ${item.system.rate || 'None'}</p>
-          <p><strong>Shots:</strong> ${item.system.shotsRemaining || item.system.shots || 'None'}/${item.system.shots || 'None'}</p>`;
+          <p><strong>Shots:</strong> ${item.system.shotsRemaining ?? item.system.shots ?? 'None'}/${item.system.shots ?? 'None'}</p>`;
       } else if (item.system.category === "armor") {
         content += `
           <p><strong>Protection:</strong> ${item.system.protection || 'None'}</p>
@@ -5060,19 +5049,6 @@ html.find('.headquarters-row').each((i, row) => {
           }
       }
   }).bind(html[0]);
-
-      /** @override */
-  
-    // NEW: Initialize CharacterCreationTabManager if the tab exists
-    // We query html[0] because 'html' in activateListeners is a jQuery object
-    const creationTabElement = html[0].querySelector('.char-creation-tab');
-    if (creationTabElement && !this._charCreationManager) {
-        this._charCreationManager = new CharacterCreationTabManager(this.actor, creationTabElement);
-    } else if (this._charCreationManager) {
-        // If manager already exists (e.g., sheet was re-rendered), ensure it re-renders its content
-        // This is important if `saveGeneratedData` is called on the manager, but the main sheet re-renders.
-        this._charCreationManager.loadGeneratedData(); // Re-load and render on sheet re-open/re-render
-    }
 
     // Show stunt description in chat
     html.find('.show-stunt-description').click(async ev => {

@@ -1,23 +1,16 @@
-// scripts/modules/dice/column-shifts.js
-// Purpose: Aggregate column shifts, clamp to Shift 0..Shift Z, and compute FEAT intensity requirement.
+// Compatibility for macros that used the indexed, Shift-0 through Shift-Z API.
+// Use the shared rank list instead of importing missing universal-table exports.
+import { RANKS_ORDERED, rankIndex } from "../../rules/rules-reference.js";
 
-/* Expected imports from your universal-table module (adjust names if needed):
-   - RANKS: ordered array of rank names from Shift 0 up to Shift Z (no Class ranks for clamping).
-   - rankIndexOf(name: string): number
-   - rankNameAt(index: number): string
-*/
-//import { RANKS, rankIndexOf, rankNameAt } from "./universal-table.js";
-import { RANKS_ORDERED as RANKS, rankIndexOf, rankNameAt } from "./universal-table.js";
-/** Clamp a rank index to Shift 0..Shift Z (exclude Class 1000+ from shifts per rules). */
+const maxIndex = rankIndex("Shift-Z");
+
 export function clampRankIndex(idx) {
-  const min = 0;                      // Shift 0
-  const max = RANKS.length - 1;       // Shift Z
-  return Math.max(min, Math.min(max, idx | 0));
+  return Math.max(0, Math.min(maxIndex, Math.trunc(Number(idx) || 0)));
 }
 
-/** Apply total column shifts to a base rank name or index. Returns {index, name, totalCS}. */
 export function applyColumnShifts(baseRank, totalCS = 0) {
-  const baseIdx = typeof baseRank === "number" ? baseRank : rankIndexOf(baseRank);
-  const shiftedIdx = clampRankIndex(baseIdx + (totalCS | 0));
-  return { index: shiftedIdx, name: rankNameAt(shiftedIdx), totalCS: totalCS | 0 };
+  const base = typeof baseRank === "number" ? baseRank : rankIndex(baseRank);
+  const shift = Math.trunc(Number(totalCS) || 0);
+  const index = clampRankIndex(base + shift);
+  return { index, name: RANKS_ORDERED[index], totalCS: shift };
 }

@@ -10,7 +10,6 @@ import { ActionDispatcher } from "./action-dispatcher.js";
 import { resolveCombatMode } from "./action-dispatcher.js";
 
 import { openBreakingFeatDialog, executeBreakingFeat } from "./breaking-feat.js";
-import { openGrabbingBreakDialog } from "./grabbing-break.js";
 import { openCollisionDamageDialog } from "./collision-damage.js";
 import { 
   shiftRank, 
@@ -197,7 +196,6 @@ export function installActionChatHandlers() {
         if (mode === "full") {
           const chips     = html.find('a.faserip-chip[data-check]');
           const forceBtns = html.find('[data-action="force-save"], [data-action="force-save-nullify"], [data-action="force-power-save"]');
-          const deathBtns = html.find('[data-action="death-save"]');
 
           // Track which (checkType, defender) pairs we've already auto-run for this message
           const autoSaveDefenderKeys = new Set();
@@ -358,12 +356,6 @@ export function installActionChatHandlers() {
             }
           }
 
-          // Death Save auto-run
-          /* if (deathBtns.length) {
-            await game.msh.actions.roll("death-save", { actor: ownerActor });
-            firedAnyCheck = true;
-          } */
-          
           // mark handled only if we actually ran something
           if (firedAnyCheck) {
             await safeSetFlag(message, SCOPE, "autoSaveHandled", true);
@@ -1623,95 +1615,6 @@ export function installActionChatHandlers() {
       });
     });
 
-/*     // 8) Apply Defense Effect (dodging/evading/blocking/catching)
-    html.on("click", '[data-action="apply-effect"]', async (ev) => {
-      ev.preventDefault();
-      const btn = ev.currentTarget;
-      const $msg = $(btn).closest(".message");
-      const msg = game.messages.get($msg.data("messageId"));
-      
-      // Get actor from message speaker
-      let actor = null;
-      try {
-        if (msg.speaker?.actor) {
-          actor = game.actors.get(msg.speaker.actor);
-        }
-      } catch (_) {}
-      
-      if (!actor) {
-        ui.notifications.warn("Could not find actor for this defense action.");
-        return;
-      }
-      
-      // Read temp flags
-      const defenseTemp = await actor.getFlag("msh-faserip", "defenseTemp") || {};
-      
-      // Determine which defense action this was and create appropriate effect
-      let effectCreated = false;
-      
-      if (defenseTemp.dodging) {
-        await createDodgingEffect(actor, defenseTemp.dodging);
-        effectCreated = true;
-      } else if (defenseTemp.evading) {
-        await createEvadingEffect(actor, defenseTemp.evading);
-        effectCreated = true;
-      } else if (defenseTemp.blocking) {
-        await createBlockingEffect(actor, defenseTemp.blocking);
-        effectCreated = true;
-      } else if (defenseTemp.catching) {
-        await createCatchingEffect(actor, defenseTemp.catching);
-        effectCreated = true;
-      }
-      
-      if (!effectCreated) {
-        ui.notifications.warn("No defense data found for this action.");
-        return;
-      }
-      
-      // Update button
-      btn.style.opacity = "0.5";
-      btn.style.pointerEvents = "none";
-      btn.textContent = "✓ Effect Applied";
-      
-      ui.notifications.info(`Defense effect applied to ${actor.name}`);
-    });
- */
-/* 
-    // 9) Use Blocking Armor (separate button for blocking)
-    html.on("click", '[data-action="use-armor"]', async (ev) => {
-      ev.preventDefault();
-      const btn = ev.currentTarget;
-      const $msg = $(btn).closest(".message");
-      const msg = game.messages.get($msg.data("messageId"));
-      
-      let actor = null;
-      try {
-        if (msg.speaker?.actor) {
-          actor = game.actors.get(msg.speaker.actor);
-        }
-      } catch (_) {}
-      
-      if (!actor) {
-        ui.notifications.warn("Could not find actor for blocking armor.");
-        return;
-      }
-      
-      const defenseTemp = await actor.getFlag("msh-faserip", "defenseTemp") || {};
-      
-      if (!defenseTemp.blocking) {
-        ui.notifications.warn("No blocking data found.");
-        return;
-      }
-      
-      await createBlockingEffect(actor, defenseTemp.blocking);
-      
-      btn.style.opacity = "0.5";
-      btn.style.pointerEvents = "none";
-      btn.textContent = "✓ Armor Applied";
-      
-      ui.notifications.info(`Blocking armor applied to ${actor.name}`);
-    });
- */
     // 10) Death Save
     html.on("click", '[data-action="death-save"]', async (ev) => {
       // Respect disabled state
@@ -1924,89 +1827,4 @@ export function installActionChatHandlers() {
   }); // End of single combined Hooks.on
 
   console.log("MSH FASERIP | Chat hooks installed (checks + breaking FEAT + grabbing break + collision damage + escape + apply damage)");
-}
-
-/**
- * Helper functions to create defense-related ActiveEffects
- */
-
-/**
- * Create a Dodging effect
- */
-
-/* async function createDodgingEffect(actor, data) {
-  const { attackerPenaltyCS, selfPenaltyCS, notes } = data;
-  
-  // Remove any existing dodging effects first
-  const existingDodge = actor.effects.find(e => e.flags?.["msh-faserip"]?.isDodging);
-  if (existingDodge) await existingDodge.delete();
-  
-  const penaltyText = attackerPenaltyCS !== 0 
-    ? `${attackerPenaltyCS}CS to attackers` 
-    : "no penalty";
-  
-  const defenseBonus = Math.abs(attackerPenaltyCS);
-  const effectData = {
-    name: `Dodging (${penaltyText})`,
-    icon: "icons/svg/windmill.svg",
-    origin: actor.uuid,
-    disabled: false,
-    duration: {
-      value: 1,
-      units: "rounds",
-      expiry: "roundEnd"
-    },
-    flags: {
-      "msh-faserip": {
-        isDodging: true,
-        attackerPenaltyCS: attackerPenaltyCS,
-        selfPenaltyCS: selfPenaltyCS,
-        notes: notes
-      }
-    },
-    changes: [
-      // Half movement while dodging (ruler reads this multiplier)
-      { key: "system.combatMods.movementMult", mode: "override", value: "0.5", priority: 20 },
-      // -2CS on all own FEATs while dodging
-      { key: "system.combatMods.selfPenaltyCS", mode: "add", value: "-2", priority: 20 },
-      ...(defenseBonus > 0 ? [
-        { key: "system.combatMods.defenseShift", mode: "add", value: String(defenseBonus), priority: 20 },
-        { key: "system.combatMods.defenseShiftRanged", mode: "add", value: String(defenseBonus), priority: 20 }
-      ] : [])
-    ]
-  };
-  
-  await actor.createEmbeddedDocuments('ActiveEffect', [effectData]);
-}
-
-/**
- * Create an Evading effect
- */
-async function createEvadingEffect(actor, data) {
-  const { target, evadeSuccessful, autoHit, nextRoundAttackBonusCS, note } = data;
-  await Effects.applyEvade(actor, { 
-    target, 
-    evadeSuccessful: evadeSuccessful ?? true, 
-    autoHit: autoHit ?? false,
-    nextRoundAttackBonusCS, 
-    note 
-  });
-}
-
-
-/**
- * Create a Blocking effect
- */
-async function createBlockingEffect(actor, data) {
-  const { armorRank, armorValue } = data;
-  await Effects.applyBlock(actor, { armorRank, armorValue });
-}
-
-
-/**
- * Create a Catching effect (mainly a reminder/note)
- */
-async function createCatchingEffect(actor, data) {
-  const { scenario, vsYou, note } = data;
-  await Effects.applyCatch(actor, { scenario, vsYou, note });
 }

@@ -1,9 +1,3 @@
-// scripts/modules/actions/manual-mode-dialog.js
-
-
-
-
-// scripts/modules/actions/manual-mode-dialog.js
 export class ManualModeDialog {
   static setupChatListeners() {
     // Guard against double-install
@@ -58,7 +52,9 @@ export class ManualModeDialog {
 
         const effectFrag = fx ? " • <b>" + fx + "</b>" : "";
         const csFrag     = cs ? " (CS " + (cs >= 0 ? "+" : "") + cs + ")" : "";
-        const notesFrag  = notes ? '<div style="margin-top:6px;opacity:.8;"><i>' + TextEditor.enrichHTML(notes) + "</i></div>" : "";
+        const editor = foundry.applications.ux.TextEditor?.implementation ?? globalThis.TextEditor;
+        const notesHtml = notes ? await editor.enrichHTML(notes) : "";
+        const notesFrag = notesHtml ? '<div style="margin-top:6px;opacity:.8;"><i>' + notesHtml + "</i></div>" : "";
 
         const who = actor ? actor.name : (speaker.alias || "Actor");
         const html = [
