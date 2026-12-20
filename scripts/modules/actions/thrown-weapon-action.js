@@ -415,7 +415,7 @@ export class ThrownWeaponAction extends RangedAttackAction {
       rawDamage,
       damageNote: choice.weaponName || cfg.sourceName,
       sourceName: choice.weaponName || cfg.sourceName,
-      attackForm: cfg.kind
+      attackForm: cfg.key
     });
   }
 }

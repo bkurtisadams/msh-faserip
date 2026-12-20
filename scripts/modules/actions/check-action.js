@@ -27,7 +27,7 @@ import {
   debugLog,
   scanMentalDefenses
 } from "./action-utils.js";
-import { resolveKillFeat, getKillContextFromAttackForm } from "../../rules/kill-resolver.js";
+import { KILL_OUTCOMES, resolveKillFeat, getKillContextFromAttackForm } from "../../rules/kill-resolver.js";
 import { canEffectsApply } from "../../rules/effects-gate.js";
 //import { rollUniversalTable } from "../dice/universal-table.js";
 import * as Effects from "../effects/effect-engine.js";
@@ -223,7 +223,7 @@ export class CheckAction extends BaseAction {
       if (this?.opts?.returnResultOnly) {
         // Calculate result data without creating chat messages or applying effects
         if (actionType === "slam") {
-          const attackerStrength = prefill.attackerStrength || 30;
+          const attackerStrength = prefill.attackerStrength ?? 30;
           const attackerStrengthRank = prefill.attackerStrengthRank || "Remarkable";
           let slamEffect = "";
           let knockbackDistance = 0;
@@ -301,7 +301,7 @@ export class CheckAction extends BaseAction {
       }
 
       // Determine base effect label
-      let baseEffect = mapping[colorLower] || color;
+      let baseEffect = mapping[colorLower] || colorLower;
       if (actionType === "kill") {
         const ctx = getKillContextFromAttackForm(attackForm);
         baseEffect = resolveKillFeat(colorLower, ctx);
@@ -349,7 +349,7 @@ export class CheckAction extends BaseAction {
       // SLAM - CORRECTED LOGIC (White = worst, Red = best for defender)
       let slamDetails = null;
       if (actionType === "slam" && !effectsSuppressed) {
-        const attackerStrength = prefill.attackerStrength || 30;
+        const attackerStrength = prefill.attackerStrength ?? 30;
         const attackerStrengthRank = prefill.attackerStrengthRank || "Remarkable";
         const attackerName = prefill.attackerName || "Attacker";
         
@@ -401,20 +401,7 @@ export class CheckAction extends BaseAction {
 
       // KILL (Endurance Loss → DYING)
       if (actionType === "kill" && !effectsSuppressed) {
-        const hasEndLoss = String(baseEffect || "").toLowerCase().includes("endurance");
-        if (hasEndLoss) {
-          const targetActor = await this._resolveTokenActor(defenderUuid);
-          if (targetActor) {
-            await Effects.applyDying(targetActor, {
-              enduranceValue: targetActor.system?.abilities?.endurance?.value ?? 10
-            });
-            if (targetActor.system?.origin === "Robot") {
-              ui.notifications.warn(`${targetActor.name} is DEACTIVATING — losing structural integrity each round until stabilized or repaired.`);
-            } else {
-              ui.notifications.warn(`${targetActor.name} is DYING (Endurance steps down each round unless stabilized).`);
-            }
-          }
-        }
+        await this._applyKillLoss(baseEffect, defenderUuid);
       }
 
       // NULLIFY (NEVER damage-gated)
@@ -566,8 +553,8 @@ export class CheckAction extends BaseAction {
 
       // Build and post a chat card matching attack card style
       const effectText = (actionType === "kill")
-        ? (baseEffect?.label || color)
-        : (mapping[colorLower] || color);
+        ? (baseEffect?.label || colorLower)
+        : (mapping[colorLower] || colorLower);
       const extraHtml  = this._extraExplanationHtml({
         actionType, targetAbility, colorLower, finalEffect: effectText, effectsSuppressed,
         stunDuration, slamDetails,
@@ -709,9 +696,9 @@ export class CheckAction extends BaseAction {
         : (game?.msh?.rollUniversalTable?.(effectiveEndRank, _kr.capped) ?? "white");
     const colorLower = String(color || "white").toLowerCase();
 
-    let finalEffect = mapping[colorLower] || color;
+    let finalEffect = mapping[colorLower] || colorLower;
     if (actionType === "kill") {
-      const ctx = getKillContextFromAttackForm(String(this?.opts?.attackForm || "blunt"));
+      const ctx = getKillContextFromAttackForm(prefill.attackForm || this.opts?.attackForm || "blunt");
       finalEffect = resolveKillFeat(colorLower, ctx);
     }
 
@@ -743,7 +730,7 @@ export class CheckAction extends BaseAction {
     if (actionType === "slam" && !effectsSuppressed) {
       // Manual path - map color to slam effect (same logic as auto path)
       const prefill = this.opts?.prefill || {};
-      const attackerStrength = prefill.attackerStrength || 30;
+      const attackerStrength = prefill.attackerStrength ?? 30;
       const attackerStrengthRank = prefill.attackerStrengthRank || "Remarkable";
       const attackerName = prefill.attackerName || "Attacker";
       let slamEffect = "";
@@ -788,21 +775,7 @@ export class CheckAction extends BaseAction {
     }
 
     if (actionType === "kill" && !effectsSuppressed) {
-      const _txt = (typeof finalEffect === "string" ? finalEffect : finalEffect?.label) || "";
-      const hasEndLoss = _txt.toLowerCase().includes("endurance");
-      if (hasEndLoss) {
-        const targetActor = await this._resolveTokenActor(this.opts?.prefill?.targetUuid || "");
-        if (targetActor) {
-          await Effects.applyDying(targetActor, {
-            enduranceValue: targetActor.system?.abilities?.endurance?.value ?? 10
-          });
-          if (targetActor.system?.origin === "Robot") {
-            ui.notifications.warn(`${targetActor.name} is DEACTIVATING — losing structural integrity each round until stabilized or repaired.`);
-          } else {
-            ui.notifications.warn(`${targetActor.name} is DYING (Endurance steps down each round unless stabilized).`);
-          }
-        }
-      }
+      await this._applyKillLoss(finalEffect, prefill.targetUuid || prefill.defenderUuid);
     }
 
     // ── Mental Power Save (save-nullify with custom effect, e.g. Psionic Attack → Unconscious) ──
@@ -997,6 +970,22 @@ export class CheckAction extends BaseAction {
 
   // ---------- helpers ----------
 
+  async _applyKillLoss(result, uuid) {
+    if (result?.outcome !== KILL_OUTCOMES.ENDURANCE_LOSS) return;
+    // A manual chip's context actor may be the attacker.
+    let defender;
+    if (uuid) {
+      const doc = await fromUuid(uuid);
+      defender = doc?.actor ?? (doc?.documentName === "Actor" ? doc : null);
+    } else {
+      defender = this.opts?.autoApply ? this.actor : await this._resolveTokenActor("");
+    }
+    if (!defender) return ui.notifications.warn("Kill check could not resolve the defender.");
+    // Same immediate rank loss and persistent timer as DeathSaveAction.
+    const { applyDyingOngoing } = await import("../effects/ongoing-engine.js");
+    await applyDyingOngoing(defender);
+  }
+
   async _createStunnedEffect(targetUuid, targetName, rounds=1) {
     const targetActor = await this._resolveTokenActor(targetUuid);
     if (!targetActor) return;
@@ -1115,6 +1104,7 @@ export class CheckAction extends BaseAction {
       return `<div style="margin-top:8px;color:#444;">${notes[colorLower]||""}</div>`;
     }
     if (actionType === "kill") {
+      if (effectsSuppressed) return "";
       const effectStr = String(finalEffect||"").replace(/E\/S/,"Edged/Shooting");
       const isLethal = effectStr.toLowerCase().includes("endurance");
       let karmaNote = "";

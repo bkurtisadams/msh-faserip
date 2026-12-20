@@ -18,7 +18,7 @@ import { POISON_IMPAIRED_SHIFT } from "../../lib/faserip-rules/faserip-poisons.j
 import { determineFeatRequirement, checkFeatSuccess } from "../actions/ability-feat-dialog.js";
 import { TOXINS, RANKS_ORDERED } from "../../rules/rules-reference.js";
 import { safeActorSetFlag } from "../../gm-utils.js";
-import { TURN_SECONDS } from "../recovery-timing.js";
+import { criticalTime, TURN_SECONDS } from "../recovery-timing.js";
 
 const SCOPE = () => (globalThis.MSH_FLAG_SCOPE || game.system?.id || "msh-faserip");
 
@@ -253,7 +253,7 @@ export async function processPoisonRound(actor, { pendingSeconds = 0, effectiveW
     return "dead";
   }
 
-  const lockKey = actor.id;
+  const lockKey = actor.uuid ?? actor.id;
   if (_poisonLocks.has(lockKey)) return "none";
   _poisonLocks.add(lockKey);
   try {
@@ -264,9 +264,7 @@ export async function processPoisonRound(actor, { pendingSeconds = 0, effectiveW
 }
 
 async function _processPoisonInner(actor, poisonAE, scope, pendingSeconds = 0, effectiveWorldTime = null) {
-  const effectiveNow = Number.isFinite(Number(effectiveWorldTime))
-    ? Number(effectiveWorldTime)
-    : game.time.worldTime + Math.max(0, pendingSeconds);
+  const effectiveNow = criticalTime(effectiveWorldTime, game.time.worldTime, pendingSeconds);
 
   // ── Shift-0 from a prior tick: death ──────────────────────────────────────
   const curRank = actor.system?.abilities?.endurance?.rank;

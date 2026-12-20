@@ -41,7 +41,7 @@ export class DeathSaveAction extends BaseAction {
     if (this?.opts?.autoApply === true) {
       const fromZeroHealth = this.opts?.fromZeroHealth !== false;
       const endRank   = actor.system?.abilities?.endurance?.rank  || "Good";
-      const endValue  = actor.system?.abilities?.endurance?.value || 8;
+      const endValue  = actor.system?.abilities?.endurance?.value ?? 8;
       const featCs    = Number(this.opts?.featCs ?? 0);
       const effectiveRank = shiftRank(endRank, featCs);
       const shiftDisplay  = featCs ? ` (${featCs > 0 ? "+" : ""}${featCs}CS)` : "";
@@ -250,7 +250,7 @@ export class DeathSaveAction extends BaseAction {
   async _rollDeathSaveWithKarma(actor, { rank, sourceName }) {
     try {
       const { getAvailableKarma, resolveResistFeat } = await import("../dice/dice-roller.js");
-      if (getAvailableKarma(actor) > 0) {
+      if (!this.opts?.blindside && !this.opts?.prefill?.blindside && getAvailableKarma(actor) > 0) {
         const fr = await resolveResistFeat(actor, {
           sourceName,
           rank,

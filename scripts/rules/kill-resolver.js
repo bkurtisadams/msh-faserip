@@ -2,7 +2,7 @@
 // v1.3.0: Add isLethalAttackForm() for four-color rule — edged/shooting/thrown-edged/energy
 //         are inherently lethal regardless of whether the specific roll was a Kill result.
 // v1.2.0: Add throwing-blunt to non-lethal attack forms (zero_health context on 0HP kill check)
-// v1.1.0: Include Thrown Edged in E/S group (Green = Endurance Loss)
+// Players Book p. 29: E/S covers edged slugfest and shooting only.
 
 export const KILL_CONTEXTS = {
   EDGED_MELEE: "edged_melee",
@@ -40,7 +40,6 @@ export function resolveKillFeat(color, context) {
     switch (context) {
       case KILL_CONTEXTS.EDGED_MELEE:
       case KILL_CONTEXTS.SHOOTING:
-      case KILL_CONTEXTS.EDGED_THROWING:  // Thrown edged counts as E/S (Bullseye the supervillain rule)
         result = {
           outcome: KILL_OUTCOMES.ENDURANCE_LOSS,
           label: "Endurance Loss (E/S)",
@@ -48,12 +47,13 @@ export function resolveKillFeat(color, context) {
         };
         break;
         
+      case KILL_CONTEXTS.EDGED_THROWING:
       case KILL_CONTEXTS.ENERGY:
       case KILL_CONTEXTS.ZERO_HEALTH:
         result = {
           outcome: KILL_OUTCOMES.NO_EFFECT,
           label: "No Effect",
-          description: "Target is stunned but not dying"
+          description: "No Endurance loss from this Kill check"
         };
         break;
         
@@ -62,7 +62,7 @@ export function resolveKillFeat(color, context) {
         result = {
           outcome: KILL_OUTCOMES.NO_EFFECT,
           label: "No Effect",
-          description: "Target is stunned but not dying"
+          description: "No Endurance loss from this Kill check"
         };
     }
     if (debug) console.log('[KILL RESOLVER] Green result:', result);
@@ -73,7 +73,7 @@ export function resolveKillFeat(color, context) {
     const result = {
       outcome: KILL_OUTCOMES.NO_EFFECT,
       label: "No Effect",
-      description: "Target is stunned but not dying"
+      description: "No Endurance loss from this Kill check"
     };
     if (debug) console.log('[KILL RESOLVER] Yellow/Red result:', result);
     return result;
@@ -114,7 +114,7 @@ export function getKillContextFromAttackForm(attackForm) {
     context = KILL_CONTEXTS.SHOOTING;
   } 
   // Edged throwing
-  else if (formLower === "edgedthrowing" || formLower === "throwingedged") {
+  else if (formLower === "edgedthrowing" || formLower === "throwingedged" || formLower === "thrownedged") {
     context = KILL_CONTEXTS.EDGED_THROWING;
   } 
   // Energy attacks

@@ -152,7 +152,7 @@ export function installActionChatHandlers() {
     // Only ONE client should drive auto-save logic to prevent race conditions.
     // GM always wins; if no GM is active, fall back to message owner.
     const hasActiveGM = game.users?.some(u => u.isGM && u.active);
-    const canDriveAutoSaves = hasActiveGM ? game.user.isGM : message.isOwner;
+    const canDriveAutoSaves = hasActiveGM ? game.users.activeGM?.id === game.user.id : message.isOwner;
 
     // Auto-save logic block — only runs for message owner/GM, only once per message.
     // Synchronous in-memory claim guards against the race where two renders of
@@ -1062,6 +1062,7 @@ export function installActionChatHandlers() {
           armorPiercing,
           armorPiercingCS,
           apMode,
+          blindside: btn.dataset.blindside === "true",
           wasKillResult,
           showNotification: true,
           bypassArmor,
@@ -1750,7 +1751,7 @@ export function installActionChatHandlers() {
         
         await ActionDispatcher.roll("death-save", { 
           actor,
-          opts: { attackForm, fromZeroHealth }
+          opts: { attackForm, fromZeroHealth, blindside: btn.dataset.blindside === "true" }
         });
       } catch (err) {
         console.error("Death save handler failed:", err);
@@ -1803,7 +1804,7 @@ export function installActionChatHandlers() {
         
         await ActionDispatcher.roll("death-save", { 
           actor,
-          opts: { attackForm, fromZeroHealth }
+          opts: { attackForm, fromZeroHealth, blindside: btn.dataset.blindside === "true" }
         });
       } catch (err) {
         console.error("Kill save handler failed:", err);

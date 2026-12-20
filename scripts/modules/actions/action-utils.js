@@ -1018,6 +1018,7 @@ export function buildActionsBox({
         data-bypass-armor="${bypassArmor}"
         data-damage-type="${damageType || 'physical-blunt'}"
         data-attack-form="${attackForm || 'blunt'}"
+        data-blindside="${!!prefillData?.blindside}"
         data-is-kill="${showKill ? 'true' : 'false'}"
         data-armor-piercing="${Number(armorPiercing || 0)}"
         data-armor-piercing-cs="${Number(armorPiercingCS || 0)}"
@@ -1645,6 +1646,7 @@ export async function applyDamageToTargets({
   targets = null,
   showNotification = true,
   wasKillResult = false,
+  blindside = false,
   forceKilling = false,
   armorPiercing = 0,
   armorPiercingCS = 0,
@@ -1848,17 +1850,14 @@ export async function applyDamageToTargets({
 
       const canDirectUpdate = game.user.isGM || targetActor?.isOwner;
 
-      // In action-utils.js, replace lines 1127-1131:
+      // Mark this specific write on every client. Concurrent damage to a
+      // different actor must still get its own zero-Health processing.
+      const damageUpdate = { [hpPath]: after, ...absorptionUpdate };
       if (canDirectUpdate) {
-        game.msh._combatDamageInProgress = true;
-        try {
-          await targetActor?.update(
-            { [hpPath]: after, ...(absorptionUpdate ? { [Object.keys(absorptionUpdate)[0]]: Object.values(absorptionUpdate)[0] } : {}) },
-            { healthChange: { old: before, new: after } }
-          );
-        } finally {
-          delete game.msh._combatDamageInProgress;
-        }
+        await targetActor.update(damageUpdate, {
+          mshCombatDamage: true, mshDamageRecordedByCaller: true,
+          healthChange: { old: before, new: after }
+        });
 
         // Record damage timestamp for rest system
         if (before > after && typeof recordDamage === "function") {
@@ -1872,13 +1871,13 @@ export async function applyDamageToTargets({
             await game.msh.runAsGM({
               operation: "update",
               targetActorUuid: targetActor.uuid,
-              args: [{ [hpPath]: after, ...(absorptionUpdate ? { [Object.keys(absorptionUpdate)[0]]: Object.values(absorptionUpdate)[0] } : {}) }]
+              mshCombatDamage: true, args: [damageUpdate]
             });
           } else if (game.msh?.socket?.executeAsGM) {
             await game.msh.socket.executeAsGM("runGMCommand", {
               operation: "update",
               targetActorUuid: targetActor.uuid,
-              args: [{ [hpPath]: after, ...(absorptionUpdate ? { [Object.keys(absorptionUpdate)[0]]: Object.values(absorptionUpdate)[0] } : {}) }]
+              mshCombatDamage: true, args: [damageUpdate]
             });
           } else {
             console.warn("FASERIP | No GM helper available for applyDamageToTargets");
@@ -1921,13 +1920,13 @@ export async function applyDamageToTargets({
                 autoApply: true, 
                 showConfirm: false,
                 wasKillResult: wasKillResult,
-                attackForm: attackForm,  // E/S context for green result
+                blindside, attackForm,  // E/S context for green result
                 fromZeroHealth: true     // Unconscious from reaching 0 HP
               }
             });
           } else {
             // Manual/Semi: Show death save prompt
-            await postDeathSavePrompt(targetActor, { wasKillResult, attackForm, fromZeroHealth: true });
+            await postDeathSavePrompt(targetActor, { blindside, wasKillResult, attackForm, fromZeroHealth: true });
           }
         } else {
           // Four-Color rule: Non-lethal knockout via consolidated helper (handles roll, AE, chat, and dedup)
@@ -1954,13 +1953,13 @@ export async function applyDamageToTargets({
             opts: { 
               autoApply: true, 
               showConfirm: false,
-              attackForm: attackForm,   // E/S context for green result
+              blindside, attackForm,   // E/S context for green result
               fromZeroHealth: false     // NOT unconscious - Kill result while still has HP
             }
           });
         } else {
           // Manual/Semi: Show kill save prompt
-          await postKillSavePrompt(targetActor, { attackForm, fromZeroHealth: false });
+          await postKillSavePrompt(targetActor, { blindside, attackForm, fromZeroHealth: false });
         }
       }
       // ===== END 0 HP / KILL HANDLING =====
@@ -2007,7 +2006,7 @@ export async function applyDamageToTargets({
  * Post a chat card prompting for a kill save when a Kill result occurs
  * (target not at 0 HP but took damage from a kill-capable attack)
  */
-export async function postKillSavePrompt(actor, { attackForm = "edged", fromZeroHealth = false } = {}) {
+export async function postKillSavePrompt(actor, { blindside = false, attackForm = "edged", fromZeroHealth = false } = {}) {
   const isFull = resolveCombatModeSafe(actor) === "full";
   
   // In full auto mode, don't post the prompt - kill save runs automatically
@@ -2016,7 +2015,7 @@ export async function postKillSavePrompt(actor, { attackForm = "edged", fromZero
     return;
   }
 
-  const esNote = (attackForm === "edged" || attackForm === "shooting" || attackForm === "throwing-edged") 
+  const esNote = (attackForm === "edged" || attackForm === "shooting") 
     ? `<div style="font-size:0.9em;color:#666;margin-top:4px;">
         Note: Green (E/S) result means Endurance Loss for ${attackForm} attacks.
       </div>`
@@ -2040,6 +2039,7 @@ export async function postKillSavePrompt(actor, { attackForm = "edged", fromZero
            data-action="kill-save"
            data-actor-uuid="${actor.uuid}"
            data-attack-form="${attackForm}"
+           data-blindside="${blindside}"
            data-from-zero-health="${fromZeroHealth}"
            style="display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;padding:6px 14px;background:#ffebee;border:2px solid #c62828;border-radius:4px;color:#c62828;cursor:pointer;text-decoration:none;">
           Roll Kill Save
@@ -2165,7 +2165,7 @@ export async function postFourColorKnockout(actor, { rounds = null, source = "hp
 /**
  * Enhanced postDeathSavePrompt that includes kill context
  */
-export async function postDeathSavePrompt(actor, { wasKillResult = false, attackForm = "", fromZeroHealth = true } = {}) {
+export async function postDeathSavePrompt(actor, { blindside = false, wasKillResult = false, attackForm = "", fromZeroHealth = true } = {}) {
   const isFull = resolveCombatModeSafe(actor) === "full";
   
   // In full auto mode, don't post the prompt - death save runs automatically
@@ -2201,6 +2201,7 @@ export async function postDeathSavePrompt(actor, { wasKillResult = false, attack
            data-action="death-save"
            data-actor-uuid="${actor.uuid}"
            data-attack-form="${attackForm}"
+           data-blindside="${blindside}"
            data-from-zero-health="${fromZeroHealth}"
            style="display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;padding:6px 14px;background:#ffebee;border:2px solid #c62828;border-radius:4px;color:#c62828;cursor:pointer;text-decoration:none;">
           ${buttonLabel}
@@ -2884,7 +2885,7 @@ export function buildCollapsibleSlamSection(result, opts = {}) {
               data-target="${defenderUuid || ''}"
               data-distance="${slamEffect === "Grand Slam" ? knockbackDistance : 1}"
               data-speed="${slamEffect === "Grand Slam" ? knockbackDistance : 1}"
-              data-attacker-strength="${attackerStrength || 10}"
+              data-attacker-strength="${attackerStrength ?? 10}"
               style="background:#DB747E;color:white;border:none;border-radius:3px;padding:5px 10px;cursor:pointer;font-size:.85em;">
         Calculate Collision Damage
       </button>

@@ -1,7 +1,9 @@
-// init.js v1.27.4 - 2026-11-20
+// init.js v1.27.5 - 2026-11-24
+// v1.27.5: Fixed-bug: the Fly (Full / Low Alt / Cruise) movement actions had
+//          no deriveTerrainDifficulty, so a scene with a Modify Movement Cost
+//          region behavior failed data preparation.
 // v1.27.4: Comment only. The Karma sheet and Team Karma Pool follow Foundry's light/dark as well.
 // v1.27.3: Comment only. The vehicle actor sheet follows Foundry's light/dark as well.
-// v1.27.2: Comment only. The item sheets follow Foundry's light/dark as well.
 import * as GMUtils from './gm-utils.js';
 import { registerGMTools } from './gm-tools.js';
 import { registerUnconsciousRosterControl } from './unconscious-roster.js';
@@ -72,7 +74,7 @@ async function processElapsedCriticalTurns({ elapsedSeconds, startWorldTime } = 
   const { processPoisonRound } = await import("./modules/effects/poison-engine.js");
   const scope = globalThis.MSH_FLAG_SCOPE || "msh-faserip";
   const actors = Array.from(Effects.getAllTokenActors());
-  const start = Number.isFinite(Number(startWorldTime))
+  const start = startWorldTime != null && Number.isFinite(Number(startWorldTime))
     ? Number(startWorldTime)
     : (game.time?.worldTime ?? 0) - Number(elapsedSeconds || 0);
 
@@ -190,84 +192,24 @@ Hooks.on("renderChatMessageHTML", (message, htmlEl) => {
   }
 });
 
-// FASERIP Combat Sync - Use combatRound hook (fires once per round)
-const _combatRoundHandled = new Map();
-Hooks.on("combatRound", async (combat, updateData, updateOptions, userId) => {
-  // ðŸ”’ GM-only â€“ only the GM advances world time
-  if (!game.user.isGM) return;
+import { suppressCoreDelta, committedClock, isClockGM, tickCriticalActors } from "./modules/combat/round-clock.js";
 
-  // Rewinding a round is not elapsed time; and each target round is handled
-  // once (a fast double click on Next Round fires this twice for one round).
-  if (updateOptions?.direction === -1) return;
-  const targetRound = Number(updateData?.round);
-  if (Number.isFinite(targetRound)) {
-    const last = _combatRoundHandled.get(combat.id);
-    if (last != null && targetRound <= last) return;
-    _combatRoundHandled.set(combat.id, targetRound);
-  }
-  
-  // Single clock authority: when CTT sync is on, the updateCombat hook advances
-  // the CTT calendar and CTT pushes the matching worldTime delta itself.
-  // Advancing here too would move worldTime twice per round.
-  const cttDrivesClock = game.settings.get("msh-faserip", "ctt.syncMode") !== "off"
-    && game.modules.get("calendar-time-tracker")?.active === true;
+Hooks.on("combatRound", suppressCoreDelta);
+Hooks.on("combatTurn", suppressCoreDelta);
 
-  const syncEnabled = game.settings.get("msh-faserip", "combatSyncEnabled");
-  if (syncEnabled && !cttDrivesClock) {
-    // Advance world time by one FASERIP turn (RAW six seconds; the same
-    // constant drives effect durations in ongoing-engine and effect-engine).
-    const turnSeconds = TURN_SECONDS;
-    await game.time.advance(turnSeconds);
-    console.log(`[FASERIP] Combat advanced time by ${turnSeconds} seconds`);
-  }
-  
-  // Trigger hook to update team sheet display
-  Hooks.callAll("msh-faserip.timeUpdated");
-
-  // â”€â”€ Process dying for all actors in this combat (1 rank loss per round) â”€â”€
-  // This is the ONLY place processDyingRound is called during combat.
-  // combatRound fires once per Foundry round = 1 FASERIP turn.
-  // Set global lock so CTT timeAdvanced (triggered by game.time.advance above) skips dying.
-  game.msh._dyingInProgress = true;
-  try {
-    const { processDyingRound } = await import("./modules/effects/ongoing-engine.js");
-    const { processPoisonRound } = await import("./modules/effects/poison-engine.js");
-    const scope = globalThis.MSH_FLAG_SCOPE || "msh-faserip";
-    for (const c of combat.combatants) {
-      const actor = c?.actor;
-      if (!actor) continue;
-      // Poison BEFORE dying: poison Endurance losses take priority (RAW),
-      // and the endRankLoss stamp it sets makes dying defer its step.
-      const poisonAE = actor.effects.find(e =>
-        e.flags?.[scope]?.ongoingId === "poison" && !e.disabled
-      );
-      if (poisonAE) {
-        console.log(`[FASERIP:POISON] combatRound: processing poison for ${actor.name}`);
-        await processPoisonRound(actor);
-      }
-      const dyingAE = actor.effects.find(e =>
-        (e.flags?.[scope]?.ongoingId === "dying" || e.flags?.[scope]?.isDying) &&
-        !e.disabled
-      );
-      if (dyingAE) {
-        console.log(`[FASERIP:DYING] combatRound: processing dying for ${actor.name}`);
-        await processDyingRound(actor);
-      }
-    }
-  } catch (e) {
-    console.error("[FASERIP ERROR] Dying round processing failed:", e);
-  } finally {
-    game.msh._dyingInProgress = false;
-  }
-});
+async function tickCombatConditions(actors, now) {
+  const { processDyingRound } = await import("./modules/effects/ongoing-engine.js");
+  const { processPoisonRound } = await import("./modules/effects/poison-engine.js");
+  await tickCriticalActors(actors, now, processPoisonRound, processDyingRound);
+}
 
 // Handle effect expiration when world time advances (for CTT or out-of-combat time passage)
 Hooks.on("updateWorldTime", async (worldTime, dt, options, userId) => {
   // Refresh team sheet time display for ALL clients
   Hooks.callAll("msh-faserip.timeUpdated");
 
-  // GM-only for effect processing
-  if (!game.user.isGM) return;
+  // One authority for elapsed time, including out-of-combat Endurance loss.
+  if (!isClockGM()) return;
   
   console.debug("[FASERIP DEBUG] updateWorldTime hook fired, worldTime:", worldTime, "delta:", dt);
 
@@ -1406,10 +1348,10 @@ Hooks.once("init", async () => {
 
       // CTT is a calendar clock, not the combat-round authority. During an active
       // combat, processDyingRound/processPoisonRound are owned exclusively by the
-      // combatRound hook (one Foundry round = one FASERIP turn). CTT may still
+      // committed round clock (one Foundry round = one FASERIP turn). CTT may still
       // advance world time for display/calendar purposes, but that must not create
       // extra combat-effect ticks when the combatant cursor or RAW phase changes.
-      if (!game.user.isGM) return;
+      if (!isClockGM()) return;
       const combatOwnsRoundTicks = !!game.combat?.active;
 
       // Convert the CTT advancement directly to seconds (hoisted so healing block can read it)
@@ -1926,22 +1868,29 @@ Hooks.once("init", async () => {
       actions.fly.canSelect = () => false;  // Hide default fly
     }
 
+    // Region "Modify Movement Cost" behaviors ask every action for its
+    // terrain difficulty; the flight sub-modes use Fly's.
+    const flyTerrain = (difficulties) => difficulties?.fly ?? 1;
+
     actions.flyFull = {
       label: "Fly (Full)",
       icon: "fa-solid fa-jet-fighter-up",
       canSelect: canFly,
+      deriveTerrainDifficulty: flyTerrain,
       order: 1
     };
     actions.flyLowAlt = {
       label: "Fly (Low Alt)",
       icon: "fa-solid fa-plane-arrival",
       canSelect: canFly,
+      deriveTerrainDifficulty: flyTerrain,
       order: 2
     };
     actions.flyCruise = {
       label: "Fly (Cruise)",
       icon: "fa-solid fa-plane",
       canSelect: canFly,
+      deriveTerrainDifficulty: flyTerrain,
       order: 3
     };
 
@@ -3389,8 +3338,8 @@ Hooks.on('preUpdateActor', (actor, updateData, options, userId) => {
 Hooks.on('updateActor', async (actor, updateData, options, userId) => {
   try {
     // --- GM-ONLY GUARD -----------------------------------------
-    // Only the GM should run damage/effect logic.
-    if (!game.user.isGM) {
+    // Only the active GM handles a given Health change.
+    if (!isClockGM()) {
       if (game.settings.get("msh-faserip", "debugMode")) {
         console.log("FASERIP | Skipping damage hook on non-GM client", {
           actor: actor.name,
@@ -3401,8 +3350,7 @@ Hooks.on('updateActor', async (actor, updateData, options, userId) => {
     }
 
     // --- DYING TICK GUARD -----------------------------------------
-    // Dying only reduces Endurance ranks (not Health). If HP was capped
-    // at the new max Health, skip damage processing â€” this is not combat damage.
+    // Health changes caused by rank loss must not trigger a second save.
     if (options.mshDyingTick) return;
     // -----------------------------------------------------------
 
@@ -3447,7 +3395,11 @@ Hooks.on('updateActor', async (actor, updateData, options, userId) => {
     // ===== 0 HP DEATH SAVE â€” runs BEFORE throttle so it is never swallowed =====
     if (currentHealth <= 0) {
       // Skip if combat system already handling death save (applyDamageToTargets)
-      if (game.msh?._combatDamageInProgress) {
+      if (options.mshCombatDamage) {
+        if (!options.mshDamageRecordedByCaller) {
+          const { recordDamage } = await import("./modules/rest-system.js");
+          await recordDamage(actor, { previousHealth: oldHealth });
+        }
         console.log(`FASERIP | Skipping init.js death save - combat system handling`);
         const scope = globalThis.MSH_FLAG_SCOPE || "msh-faserip";
         actor.setFlag(scope, "wasKnockedOut", true);
@@ -3455,7 +3407,7 @@ Hooks.on('updateActor', async (actor, updateData, options, userId) => {
       }
 
       // Dedupe: don't fire twice for the same 0-HP event in the same tick
-      const deathKey = `death-${actor.id}-${oldHealth}-${newHealth}`;
+      const deathKey = `death-${actor.uuid ?? actor.id}-${oldHealth}-${newHealth}`;
       if (game.msh._processingDeath === deathKey) {
         console.log("FASERIP | Skipping duplicate 0-HP death save processing");
         return;
@@ -3516,8 +3468,7 @@ Hooks.on('updateActor', async (actor, updateData, options, userId) => {
       // calls recordDamage explicitly after its actor.update returns; without
       // this guard the hook fires recordDamage during the update and the
       // explicit call fires it again, registering Healing twice per hit.
-      // Mirrors the _combatDamageInProgress skip in the 0-HP branch above.
-      if (game.msh?._combatDamageInProgress) {
+      if (options.mshDamageRecordedByCaller) {
         return;
       }
 
@@ -3658,8 +3609,7 @@ Hooks.on('renderChatMessageHTML', (message, htmlEl) => {
 
 // Each turn, decrement Endurance one printed rank for actors who are Dying (RAW)
 Hooks.on("updateCombat", async (combat, changed, options, userId) => {
-  // GM-only â€“ players don't mutate actors/effects here
-  if (!game.user.isGM) return;
+  if (!isClockGM()) return;
 
   console.debug("[FASERIP DEBUG] updateCombat hook fired", { changed, round: combat.round, turn: combat.turn });
   
@@ -3669,46 +3619,8 @@ Hooks.on("updateCombat", async (combat, changed, options, userId) => {
     return;
   }
 
-  // Note: World time advances on round changes (6 seconds per FASERIP turn) via combatRound hook.
-  // Individual combatant turn changes within a round do NOT advance time.
-
-  // Dedup guard: track last processed round+turn to prevent duplicate effect processing
-  // NOTE: Dying is NOT processed here â€” it's handled exclusively by the combatRound hook.
-  const dyingKey = `${combat.round}-${combat.turn}`;
-  const lastDyingKey = combat.getFlag("msh-faserip", "lastDyingProcessed");
-  if (lastDyingKey === dyingKey) {
-    console.debug("[FASERIP DEBUG] Skipping - dying already processed for this round/turn");
-    return;
-  }
-  await combat.setFlag("msh-faserip", "lastDyingProcessed", dyingKey);
-
-  // Optional CTT sync. RAW: 1 FASERIP Turn = 1 round = 6s (turn and round are
-  // the same unit in MSH). Labels below are Foundry's: "Per Round" is RAW
-  // (6s per Foundry round); "Per Turn" is the house-rule faster clock
-  // (6s per combatant turn). Combatant count is not a rules quantity.
-  const configuredSyncMode = game.settings.get("msh-faserip", "ctt.syncMode");
-  const rawTurnPhases = game.settings.get("msh-faserip", "useRawTurnPhases");
-  // RAW FASERIP phases are subdivisions of ONE six-second round. A Foundry
-  // combatant cursor change inside those phases cannot represent additional
-  // elapsed time, so RAW phase mode always normalizes CTT sync to per-round.
-  const syncMode = (rawTurnPhases && configuredSyncMode === "turn") ? "round" : configuredSyncMode;
-  if (syncMode === "round" && "round" in changed) {
-    try {
-      const lastSynced = combat.getFlag("msh-faserip", "cttSyncedRound") ?? (combat.round - 1);
-      const roundsPassed = combat.round - lastSynced;
-      if (roundsPassed > 0) {
-        await combat.setFlag("msh-faserip", "cttSyncedRound", combat.round);
-        Effects.advanceCTTByTurns(roundsPassed);
-      }
-    } catch (e) { console.warn("[FASERIP WARN] CTT combat sync failed:", e); }
-  } else if (syncMode === "turn" && "turn" in changed && !options?.mshNoTimeAdvance) {
-    // House rule only: advance for a genuine combatant-turn change. Internal
-    // initiative/phase cursor positioning passes mshNoTimeAdvance so selecting
-    // the first actor for a side is not mistaken for elapsed game time.
-    try {
-      Effects.advanceCTTByTurns(1);
-    } catch (e) { console.warn("[FASERIP WARN] CTT combat sync failed:", e); }
-  }
+  const elapsed = await committedClock(combat, changed, options, Effects.advanceCTTByTurns, tickCombatConditions);
+  if ("round" in changed && !elapsed) return;
 
   // Auto-expire round-based and seconds-based effects
   if (combat?.active) {
@@ -3774,49 +3686,6 @@ Hooks.on("updateCombat", async (combat, changed, options, userId) => {
     }
   }
 
-  // FASERIP Time Tracker sync
-  /* if (game.user.isGM) {
-    const syncEnabled = game.settings.get("msh-faserip", "combatSyncEnabled");
-    if (syncEnabled && ("turn" in changed || "round" in changed)) {
-      let secondsChange = 0;
-      
-      if ("turn" in changed) {
-        const oldTurn = combat.previous?.turn ?? 0;
-        const newTurn = combat.turn;
-        const turnDiff = newTurn - oldTurn;
-        secondsChange = turnDiff * 6;
-      } else if ("round" in changed && !("turn" in changed)) {
-        const oldRound = combat.previous?.round ?? 0;
-        const newRound = combat.round;
-        const roundDiff = newRound - oldRound;
-        const turnsPerRound = combat.turns?.length || 1;
-        secondsChange = roundDiff * turnsPerRound * 6;
-      }
-      
-      if (secondsChange !== 0) {
-        const currentElapsed = game.settings.get("msh-faserip", "elapsedSeconds") || 0;
-        const newElapsed = Math.max(0, currentElapsed + secondsChange);
-        await game.settings.set("msh-faserip", "elapsedSeconds", newElapsed);
-        console.log(`[FASERIP] Time tracker synced: ${secondsChange > 0 ? '+' : ''}${secondsChange} seconds`);
-        
-        // Trigger hook to update any open team sheets
-        Hooks.callAll("msh-faserip.timeUpdated", newElapsed);
-      }
-    }
-  } */
-
-  const scope = globalThis.MSH_FLAG_SCOPE || "msh-faserip";
-
-  // DYING: Handled by combatRound hook (fires once per Foundry round = 1 FASERIP turn).
-  // processDyingRound is called there for each dying actor, ensuring exactly 1 rank loss
-  // per round regardless of how many combatant turns exist within a Foundry round.
-
-  // Recovery/Healing are handled natively by rest-system.js against
-  // game.time.worldTime (see attemptRecovery / attemptHealing), which works
-  // with or without CTT. The old AE "turnsRemaining" fallback that lived here
-  // required game.msh.faseripIntegration.recoveryManager, which is only ever
-  // assigned by the CTT module, and looked for fallbackMode:"combat" flags
-  // that nothing in this system writes. Removed.
 });
 
 // MA-D study cleanup: when a combat is deleted (ended), purge any

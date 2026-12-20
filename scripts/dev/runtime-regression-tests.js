@@ -306,7 +306,11 @@ async function testConfiguredTurnLength(recorder, combat) {
       return game.time.worldTime;
     },
     async () => {
-      Hooks.callAll("combatRound", combat, { round: combat.round + 1 }, {}, game.user.id);
+      const options = { worldTime: { delta: 6 } };
+      Hooks.callAll("combatRound", combat, { round: combat.round + 1 }, options, game.user.id);
+      await sleep(50);
+      recorder.assert(!captured.length && options.worldTime.delta === 0, "Pre-commit hook only suppresses the core clock");
+      await combat.update({ round: combat.round + 1 });
       await waitFor(() => captured.length > 0);
     }
   );
@@ -318,7 +322,7 @@ async function testConfiguredTurnLength(recorder, combat) {
 
   recorder.assert(
     captured.length === 1 && captured[0] === 6,
-    "combatRound advances one RAW six-second turn",
+    "Committed round advances one RAW six-second turn",
     { calls: captured }
   );
 }
@@ -420,7 +424,7 @@ async function testCttIntegration(recorder, combat) {
           return game.time.worldTime;
         },
         async () => {
-          Hooks.callAll("combatRound", combat, { round: combat.round }, {}, game.user.id);
+          await combat.update({ round: combat.round + 1, turn: 0 });
           await sleep(250);
         }
       );

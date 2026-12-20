@@ -1161,25 +1161,14 @@ export function getPowerDerivations(type, rank, value) {
 // ── GRAND SLAM KNOCKBACK DISTANCE ──
 // Areas knocked back on a Grand Slam result (white), by attacker Strength rank.
 // Beyond treated as Class 5000 by callers (table stops there).
-export const GRAND_SLAM_AREAS = {
-  "Shift 0": 0,
-  "Feeble": 1,
-  "Poor": 1,
-  "Typical": 3,
-  "Good": 5,
-  "Excellent": 6,
-  "Remarkable": 7,
-  "Incredible": 8,
-  "Amazing": 10,
-  "Monstrous": 15,
-  "Unearthly": 20,
-  "Shift X": 25,
-  "Shift Y": 35,
-  "Shift Z": 50,
-  "Class 1000": 100,
-  "Class 3000": 200,
-  "Class 5000": 500
-};
+import { LONG_DISTANCE } from "../lib/faserip-rules/faserip-movement.js";
+
+// Players Book pp. 23, 28. Keep both legacy spellings for sheet and macro callers.
+export const GRAND_SLAM_AREAS = Object.fromEntries(KERNEL_RANKS.flatMap(({ key }) => {
+  const name = hyphenName(key);
+  const areas = key === "SH0" ? 0 : name === "Beyond" ? LONG_DISTANCE.CL5000.land : LONG_DISTANCE[key].land;
+  return [[name, areas], [name.replace("Shift-", "Shift "), areas]];
+}));
 
 // ── POISONS & TOXINS ──
 // Advanced Set RAW: Endurance FEAT vs toxin Intensity. Failure = unconscious

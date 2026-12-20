@@ -5,6 +5,11 @@
 
 export const TURN_SECONDS = 6;
 
+// A missing override is different from an explicit timestamp of zero.
+export function criticalTime(override, worldTime, pendingSeconds = 0) {
+  return Number.isFinite(override) ? override : worldTime + Math.max(0, pendingSeconds);
+}
+
 /** Return a sane positive FASERIP turn length in seconds. */
 export function normalizeTurnSeconds(value, fallback = 6) {
   const n = Number(value);

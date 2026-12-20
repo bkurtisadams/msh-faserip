@@ -39,7 +39,7 @@
 import { getAllTokenActors, applyEffect } from "./effect-engine.js";
 import { safeActorUpdate, safeActorSetFlag, safeActorCreateEffect, safeActorUpdateEffect } from "../../gm-utils.js";
 import { RANKS_ORDERED, stepRank } from "../../rules/rules-reference.js";
-import { TURN_SECONDS } from "../recovery-timing.js";
+import { criticalTime, TURN_SECONDS } from "../recovery-timing.js";
 import { splitHealth } from "./absorption-pool.js";
 import { enduranceLossStep, enduranceRestoreStep } from "../../lib/faserip-rules/faserip-damage.js";
 import { kernelKeyFor, foundryNameFor } from "../../kernel/adapter.js";
@@ -749,10 +749,10 @@ export async function processDyingRound(actor, { effectiveWorldTime = null } = {
   const scope = SCOPE();
 
   // Find the dying AE (by ongoingId or legacy isDying flag)
-  const dyingAE = actor.effects.find(e =>
+  const dyingAE = actor.effects.find(e => !e.disabled && (
     e.flags?.[scope]?.ongoingId === "dying" ||
     e.flags?.[scope]?.isDying ||
-    e.statuses?.has?.("dying")
+    e.statuses?.has?.("dying"))
   );
   if (!dyingAE) return "none";
 
@@ -764,7 +764,7 @@ export async function processDyingRound(actor, { effectiveWorldTime = null } = {
   }
 
   // ── Synchronous in-memory lock: prevents race between combatRound + CTT hooks ──
-  const lockKey = actor.id;
+  const lockKey = actor.uuid ?? actor.id;
   if (_dyingLocks.has(lockKey)) {
     return "none";
   }
@@ -777,8 +777,14 @@ export async function processDyingRound(actor, { effectiveWorldTime = null } = {
   }
 }
 
+function poisonLossThisTurn(actor, now) {
+  const stamp = actor.getFlag(SCOPE(), "endRankLoss");
+  const elapsed = now - stamp?.at;
+  return stamp?.source === "poison" && elapsed >= 0 && elapsed < TURN_SECONDS;
+}
+
 async function _processDyingRoundInner(actor, dyingAE, scope, effectiveWorldTime = null) {
-  const dyingNow = Number.isFinite(Number(effectiveWorldTime)) ? Number(effectiveWorldTime) : game.time.worldTime;
+  const dyingNow = criticalTime(effectiveWorldTime, game.time.worldTime);
 
   console.log(`[FASERIP:DYING] Processing dying for ${actor.name}`, {
     effectName: dyingAE.name,
@@ -796,6 +802,10 @@ async function _processDyingRoundInner(actor, dyingAE, scope, effectiveWorldTime
   // ── Current endurance ────────────────────────────────────────────
   const curName = game.msh?.getEnduranceRankName?.(actor) ?? actor.system?.abilities?.endurance?.rank;
   const curValue = actor.system?.abilities?.endurance?.value ?? game.msh?.getRankValue?.(curName) ?? 0;
+
+  // Poison can just have reduced Feeble to Shift-0. Do not take a second
+  // step into death in the same turn.
+  if (poisonLossThisTurn(actor, dyingNow)) return "none";
 
   // ── Already at Shift-0: death ────────────────────────────────────
   if (curName === "Shift-0") {
@@ -837,21 +847,6 @@ async function _processDyingRoundInner(actor, dyingAE, scope, effectiveWorldTime
   }
 
   // ── Poison priority governor ─────────────────────────────────────
-  // RAW: poison Endurance losses override other losses, max 1 rank/round
-  // regardless of cause. If poison-engine already took this turn's rank
-  // (endRankLoss flag stamped source:"poison" within the turn window),
-  // dying defers its step this round. init.js processes poison before
-  // dying at every call site so the stamp is fresh when we read it.
-  const rankLossStamp = actor.getFlag(scope, "endRankLoss");
-  if (rankLossStamp?.source === "poison") {
-    const turnSecs = TURN_SECONDS;
-    const elapsed = dyingNow - rankLossStamp.at;
-    if (elapsed >= 0 && elapsed < turnSecs) {
-      console.log(`[FASERIP:DYING] ${actor.name}: poison took this turn's rank loss — dying step deferred`);
-      return "none";
-    }
-  }
-
   // ── Step endurance down ──────────────────────────────────────────
   // Per rules: Health = F+A+S+E. When Endurance rank drops, both current and max Health
   // decrease by the difference in rank values.
@@ -875,6 +870,7 @@ async function _processDyingRoundInner(actor, dyingAE, scope, effectiveWorldTime
   // Update Endurance rank + Health (current and max)
   try {
     await actor.update({
+      [`flags.${scope}.endRankLoss`]: { source: "dying", at: dyingNow },
       "system.abilities.endurance.rank": nextName,
       "system.abilities.endurance.value": nextValue,
       "system.attributes.health.value": newHealth,
@@ -1301,11 +1297,26 @@ export async function applySolarRegenerationOngoing(target, { powerRank, powerIt
   });
 }
 
-export async function applyDyingOngoing(target, { skipImmediateLoss = false } = {}) {
+const pendingDying = new Map();
+
+export async function applyDyingOngoing(target, options = {}) {
+  const actor = target?.actor ?? target;
+  if (!actor) return null;
+  const key = actor.uuid ?? actor.id;
+  if (pendingDying.has(key)) return pendingDying.get(key);
+  const work = startDying(actor, options);
+  pendingDying.set(key, work);
+  try { return await work; }
+  finally { pendingDying.delete(key); }
+}
+
+async function startDying(target, { skipImmediateLoss = false } = {}) {
   const actor = target?.actor ?? target;
   if (!actor) return null;
 
   const scope = SCOPE();
+
+  skipImmediateLoss ||= poisonLossThisTurn(actor, game.time.worldTime);
 
   // Prevent duplicate dying registrations
   const existingDying = actor.effects.find(e =>
@@ -1363,6 +1374,7 @@ export async function applyDyingOngoing(target, { skipImmediateLoss = false } = 
     // Apply immediate Endurance + Health loss (Health = F+A+S+E)
     try {
       await safeActorUpdate(actor, {
+        [`flags.${scope}.endRankLoss`]: { source: "dying", at: game.time.worldTime },
         "system.abilities.endurance.rank": nextRank,
         "system.abilities.endurance.value": nextValue,
         "system.attributes.health.value": newHealth,
@@ -1436,7 +1448,7 @@ export async function applyDyingOngoing(target, { skipImmediateLoss = false } = 
     interruptOnDamage: false,
     capAtMax: false,
     autoDisable: false,
-    combatOnly: true,  // Processed by combatRound hook, not worldTime ticks
+    combatOnly: true,  // Processed by committed round clock, not worldTime ticks
     originalEndurance,
     triggerCount: skipImmediateLoss ? 0 : 1,  // Track that first loss already happened
   }, {

@@ -819,7 +819,7 @@ export class AttackAction extends BaseAction {
     
     if (defenderActor) {
       // Check if non-adjacent attack — dodge applies to ranged, charging, and throwing but NOT adjacent slugfest/wrestling
-      // attackForm can be "blunt"/"edged" for both melee and throwing, so check actionType too
+      // Keep actionType as a fallback for older callers that pass only the damage kind.
       const atLower = String(actionType).toLowerCase();
       const afLower = String(attackForm).toLowerCase();
       const isRanged = ["shooting", "energy", "force"].includes(afLower) ||
@@ -1348,7 +1348,7 @@ export class AttackAction extends BaseAction {
             prefillData: {
               blindside: !!choice.blindside,
               dmgThrough: Number(penetratingDamage) || 0,
-              attackerStrength: getStrengthInfo(actor)?.value || 10,
+              attackerStrength: getStrengthInfo(actor)?.value ?? 10,
               attackerStrengthRank: getStrengthInfo(actor)?.rank || "Typical",
               attackerName: actor.name
             },
@@ -1390,7 +1390,7 @@ export class AttackAction extends BaseAction {
         
         // Get attacker strength info for Slam checks
         const attackerStrInfo = getStrengthInfo(actor);
-        const inlineAttackerStrength = attackerStrInfo?.value || 10;
+        const inlineAttackerStrength = attackerStrInfo?.value ?? 10;
         const inlineAttackerStrengthRank = attackerStrInfo?.rank || "Typical";
         
         // Get target's endurance for the save
@@ -1782,6 +1782,7 @@ export class AttackAction extends BaseAction {
           targets: [target],
           isMagic,
           // === FIX: Pass kill result flag ===
+          blindside: !!choice.blindside,
           wasKillResult: showKill,
           forceKilling: showKill  // ensure kill save triggers on red
         });
@@ -1848,7 +1849,7 @@ export class AttackAction extends BaseAction {
         
         // Get attacker strength info for Slam checks
         const attackerStrInfo = getStrengthInfo(actor);
-        const attackerStrength = attackerStrInfo?.value || 10;
+        const attackerStrength = attackerStrInfo?.value ?? 10;
         const attackerStrengthRank = attackerStrInfo?.rank || "Typical";
         
         // Get target's endurance for the save
@@ -1857,6 +1858,7 @@ export class AttackAction extends BaseAction {
         
         // Build common prefill data
         const basePrefill = {
+          blindside: !!choice.blindside,
           dmgThrough: penetratingDamage,
           targetName: targetName,
           targetEndRank: targetEndRank,

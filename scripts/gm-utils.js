@@ -251,7 +251,9 @@ async function runGMCommand(data = {}) {
     case "update":
       return await updateActor({
         targetActorUuid: data.targetActorUuid,
-        updateData: data.args?.[0]
+        updateData: data.args?.[0],
+        mshCombatDamage: data.mshCombatDamage,
+        mshDyingTick: data.mshDyingTick
       });
 
     case "createEmbeddedDocuments":
@@ -395,10 +397,14 @@ async function gmRenameEffectWithRemaining({ targetActorUuid, effectId }) {
   }
 }
 
-async function updateActor({ targetActorUuid, updateData }) {
+async function updateActor({ targetActorUuid, updateData, mshCombatDamage, mshDyingTick }) {
   const actor = await getActorFromUuid(targetActorUuid);
   if (!actor || !updateData) return false;
-  await actor.update(updateData);
+  // Forward only system-owned context, never arbitrary document options.
+  const options = {};
+  if (mshCombatDamage === true) options.mshCombatDamage = true;
+  if (mshDyingTick === true) options.mshDyingTick = true;
+  await actor.update(updateData, options);
   return true;
 }
 
@@ -546,7 +552,7 @@ export async function safeActorUpdate(actor, updateData, updateOpts = {}) {
     return actor.update(updateData, updateOpts);
   }
   console.log(`[FASERIP] safeActorUpdate: delegating to GM for ${actor.name}`);
-  return runAsGM({ operation: "update", targetActorUuid: actor.uuid, args: [updateData] });
+  return runAsGM({ operation: "update", targetActorUuid: actor.uuid, mshDyingTick: updateOpts.mshDyingTick === true, args: [updateData] });
 }
 
 /**
